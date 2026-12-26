@@ -17,10 +17,17 @@ chmod +x "$fake_bin/npx"
 
 export SKILL_UPDATE_LOG="$test_root/skill-update.log"
 
-PATH="$fake_bin:$PATH" bash "$script_dir/ensure-latest.sh"
+PATH="$fake_bin:$PATH" bash "$script_dir/ensure-latest.sh" >/dev/null
+
+if [[ -e "$SKILL_UPDATE_LOG" ]]; then
+	echo "ensure-latest.sh updated the skill without the explicit --update opt-in" >&2
+	exit 1
+fi
+
+PATH="$fake_bin:$PATH" bash "$script_dir/ensure-latest.sh" --update >/dev/null
 
 if [[ $(cat "$SKILL_UPDATE_LOG") != '--yes skills update google-maps-scraper --yes' ]]; then
-	echo "ensure-latest.sh did not perform the expected noninteractive skill update" >&2
+	echo "ensure-latest.sh --update did not perform the expected skill update" >&2
 	exit 1
 fi
 
@@ -30,8 +37,8 @@ exit 1
 EOF
 chmod +x "$fake_bin/npx"
 
-if ! PATH="$fake_bin:$PATH" bash "$script_dir/ensure-latest.sh" >/dev/null 2>&1; then
-	echo "ensure-latest.sh blocked use when the update check failed" >&2
+if ! PATH="$fake_bin:$PATH" bash "$script_dir/ensure-latest.sh" --update >/dev/null 2>&1; then
+	echo "ensure-latest.sh blocked use when the update failed" >&2
 	exit 1
 fi
 
@@ -79,6 +86,11 @@ fi
 
 if [[ "$run_output" != *"-proxies-file"* ]]; then
 	echo "run-local.sh did not pass -proxies-file" >&2
+	exit 1
+fi
+
+if [[ "$run_output" != *" -resume"* ]]; then
+	echo "run-local.sh must append to its pre-created results file with -resume" >&2
 	exit 1
 fi
 
@@ -173,7 +185,17 @@ if grep -Fq 'suggest [Webshare]' "$skill_file"; then
 fi
 
 if [[ $(grep -Fc 'ensure-latest.sh' "$skill_file") -ne 1 ]]; then
-	echo "SKILL.md must run the skill update helper exactly once per workflow" >&2
+	echo "SKILL.md must reference the skill update helper exactly once" >&2
+	exit 1
+fi
+
+if ! grep -Fq 'ensure-latest.sh" --update' "$skill_file"; then
+	echo "SKILL.md must document the explicit --update opt-in" >&2
+	exit 1
+fi
+
+if ! grep -Fiq 'only when the user explicitly asks' "$skill_file"; then
+	echo "SKILL.md must keep skill updates manual opt-in" >&2
 	exit 1
 fi
 

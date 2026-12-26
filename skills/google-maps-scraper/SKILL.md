@@ -75,7 +75,7 @@ Use the CLI workflow below when the MCP tools are unavailable or the user choose
 - Use plain language suitable for a nontechnical lead-generation or marketing user.
 - Never ask the user to paste proxy credentials into chat.
 - Never print, read back, summarize, or log proxy credentials.
-- Do not ask for conversational permission before routine in-scope actions such as version checks, query preparation, validation, Docker execution, monitoring, or result inspection. Run them directly. If the agent platform requires approval, batch operations and surface only unavoidable approval prompts.
+- Do not ask for conversational permission before routine in-scope actions such as query preparation, validation, Docker execution, monitoring, or result inspection. Run them directly. If the agent platform requires approval, batch operations and surface only unavoidable approval prompts.
 - Do not claim a proxy guarantees results or is required for every crawl.
 - Start with conservative depth and concurrency.
 - Preserve partial output when a crawl fails or is interrupted.
@@ -83,15 +83,15 @@ Use the CLI workflow below when the MCP tools are unavailable or the user choose
 
 ## CLI workflow
 
-### 0. Refresh the workflow
+### 0. Skill updates are manual
 
-Resolve the directory containing this file as `SKILL_DIR`. At the beginning of each CLI workflow, run this once from the installed skill:
+Resolve the directory containing this file as `SKILL_DIR`. Use the installed skill version as-is; do not check for or install skill updates at the start of a workflow. Update the skill only when the user explicitly asks for it, then run:
 
 ```bash
-bash "$SKILL_DIR/scripts/ensure-latest.sh"
+bash "$SKILL_DIR/scripts/ensure-latest.sh" --update
 ```
 
-The helper noninteractively updates only `google-maps-scraper` when a newer installed-skill version is available. Re-read `SKILL.md` from `SKILL_DIR` after it finishes so updated instructions apply immediately. If the check cannot reach the network, state briefly that the installed version will be used and continue.
+The helper updates only `google-maps-scraper`; without `--update` it changes nothing. After an update, re-read `SKILL.md` from `SKILL_DIR` so updated instructions apply. If the update cannot reach the network, state briefly that the installed version will be used and continue.
 
 ### 1. Check setup and understand the request
 

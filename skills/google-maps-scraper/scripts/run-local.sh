@@ -133,7 +133,7 @@ container_name="gmaps-scraper-agent"
 image_name="gosom/google-maps-scraper"
 result_name="results.$output_format"
 
-if ! $dry_run && [[ -e "$output_dir/$result_name" ]]; then
+if ! $dry_run && [[ -e "$output_dir/$result_name" || -e "$output_dir/$result_name.resume.json" ]]; then
 	echo "Results already exist. Use a fresh output directory or run-local.mjs --resume for a managed run." >&2
 	exit 1
 fi
@@ -152,6 +152,8 @@ if [[ -n "$proxy_file" ]]; then
 	)
 fi
 
+# The helper pre-creates an empty private results file below; -resume appends
+# to it, since the scraper refuses to replace existing results by default.
 docker_args+=(
 	"$image_name"
 	-input /queries.txt
@@ -159,6 +161,7 @@ docker_args+=(
 	-depth "$depth"
 	-lang "$lang_code"
 	-exit-on-inactivity 3m
+	-resume
 )
 
 if [[ "$output_format" == "json" ]]; then
