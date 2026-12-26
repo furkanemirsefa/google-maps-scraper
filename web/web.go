@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -169,7 +170,7 @@ func (s *Server) Start(ctx context.Context) error {
 		log.Println("server stopped")
 	}(ctx)
 
-	fmt.Fprintf(os.Stderr, "visit http://localhost%s\n", s.srv.Addr)
+	fmt.Fprintf(os.Stderr, "visit %s\n", visitURL(s.srv.Addr))
 
 	err := s.srv.ListenAndServe()
 	if err != nil && err != http.ErrServerClosed {
@@ -177,6 +178,21 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// visitURL returns a browsable URL for a listen address.
+func visitURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr
+	}
+
+	switch host {
+	case "", "0.0.0.0", "::":
+		host = "localhost"
+	}
+
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 type formData struct {

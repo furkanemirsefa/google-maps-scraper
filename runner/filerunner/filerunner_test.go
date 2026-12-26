@@ -1,8 +1,10 @@
 package filerunner_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/gosom/google-maps-scraper/runner"
@@ -131,7 +133,7 @@ func TestNewResumeOpensResultsFileForAppend(t *testing.T) {
 	require.Equal(t, existing+"new\n", string(got))
 }
 
-func TestNewWithoutResumeTruncatesResultsFile(t *testing.T) {
+func TestNewWithOverwriteTruncatesResultsFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -141,7 +143,10 @@ func TestNewWithoutResumeTruncatesResultsFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(inputPath, []byte("coffee\n"), 0o600))
 	require.NoError(t, os.WriteFile(resultsPath, []byte("existing\n"), 0o600))
 
-	r, err := filerunner.New(testConfig(inputPath, resultsPath))
+	cfg := testConfig(inputPath, resultsPath)
+	cfg.Overwrite = true
+
+	r, err := filerunner.New(cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, r.Close(t.Context())) })
 
@@ -177,7 +182,7 @@ func TestNewResumeRejectsSidecarWithoutResultsFile(t *testing.T) {
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
-func TestNewWithoutResumeInvalidatesExistingSidecar(t *testing.T) {
+func TestNewWithOverwriteInvalidatesExistingSidecar(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -189,12 +194,146 @@ func TestNewWithoutResumeInvalidatesExistingSidecar(t *testing.T) {
 	require.NoError(t, os.WriteFile(resultsPath, []byte("existing\n"), 0o600))
 	require.NoError(t, os.WriteFile(statePath, []byte(`{"version":1,"completed_inputs":["q1"]}`), 0o600))
 
-	r, err := filerunner.New(testConfig(inputPath, resultsPath))
+	cfg := testConfig(inputPath, resultsPath)
+	cfg.Overwrite = true
+
+	r, err := filerunner.New(cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, r.Close(t.Context())) })
 
 	_, statErr := os.Stat(statePath)
 	require.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestNewCreatesResultsFileExclusivelyWithPrivateMode(t *testing.T) {
+	t.Parallel()
+
+	for _, jsonOutput := range []bool{false, true} {
+		dir := t.TempDir()
+		inputPath := filepath.Join(dir, "input.txt")
+		resultsPath := filepath.Join(dir, "results.out")
+
+		require.NoError(t, os.WriteFile(inputPath, []byte("coffee\n"), 0o600))
+
+		cfg := testConfig(inputPath, resultsPath)
+		cfg.JSON = jsonOutput
+
+		r, err := filerunner.New(cfg)
+		require.NoError(t, err)
+		require.NoError(t, r.Close(t.Context()))
+
+		info, err := os.Stat(resultsPath)
+		require.NoError(t, err)
+
+		if runtime.GOOS != "windows" {
+			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		}
+	}
+}
+
+func TestNewRefusesExistingResultsFileAndKeepsResumeState(t *testing.T) {
+	t.Parallel()
+
+	for _, jsonOutput := range []bool{false, true} {
+		dir := t.TempDir()
+		inputPath := filepath.Join(dir, "input.txt")
+		resultsPath := filepath.Join(dir, "results.out")
+		statePath := resultsPath + ".resume.json"
+		state := `{"version":1,"completed_inputs":["q1"]}`
+
+		require.NoError(t, os.WriteFile(inputPath, []byte("coffee\n"), 0o600))
+		require.NoError(t, os.WriteFile(resultsPath, []byte("existing\n"), 0o600))
+		require.NoError(t, os.WriteFile(statePath, []byte(state), 0o600))
+
+		cfg := testConfig(inputPath, resultsPath)
+		cfg.JSON = jsonOutput
+
+		_, err := filerunner.New(cfg)
+		require.ErrorIs(t, err, fs.ErrExist)
+		require.ErrorContains(t, err, "-overwrite")
+
+		got, err := os.ReadFile(resultsPath)
+		require.NoError(t, err)
+		require.Equal(t, "existing\n", string(got))
+
+		gotState, err := os.ReadFile(statePath)
+		require.NoError(t, err)
+		require.Equal(t, state, string(gotState))
+	}
+}
+
+func TestNewRefusesSymlinkResultsPath(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks require extra privileges on Windows")
+	}
+
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "input.txt")
+	targetPath := filepath.Join(dir, "target.csv")
+	resultsPath := filepath.Join(dir, "results.csv")
+
+	require.NoError(t, os.WriteFile(inputPath, []byte("coffee\n"), 0o600))
+	require.NoError(t, os.Symlink(targetPath, resultsPath))
+
+	_, err := filerunner.New(testConfig(inputPath, resultsPath))
+	require.ErrorIs(t, err, fs.ErrExist)
+
+	_, statErr := os.Stat(targetPath)
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestNewRejectsOverwriteWithResumeOrSQLite(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "input.txt")
+	resultsPath := filepath.Join(dir, "results.csv")
+	statePath := resultsPath + ".resume.json"
+	state := `{"version":1,"completed_inputs":["q1"]}`
+
+	require.NoError(t, os.WriteFile(inputPath, []byte("coffee\n"), 0o600))
+	require.NoError(t, os.WriteFile(resultsPath, []byte("existing\n"), 0o600))
+	require.NoError(t, os.WriteFile(statePath, []byte(state), 0o600))
+
+	for _, tc := range []struct {
+		name   string
+		resume bool
+		sqlite bool
+	}{
+		{"resume", true, false},
+		{"sqlite", false, true},
+	} {
+		cfg := testConfig(inputPath, resultsPath)
+		cfg.Overwrite = true
+		cfg.Resume = tc.resume
+		cfg.SQLite = tc.sqlite
+
+		_, err := filerunner.New(cfg)
+		require.ErrorContains(t, err, "-overwrite", tc.name)
+	}
+
+	got, err := os.ReadFile(resultsPath)
+	require.NoError(t, err)
+	require.Equal(t, "existing\n", string(got))
+
+	gotState, err := os.ReadFile(statePath)
+	require.NoError(t, err)
+	require.Equal(t, state, string(gotState))
+}
+
+func TestNewStdoutResultsStillWorks(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "input.txt")
+
+	require.NoError(t, os.WriteFile(inputPath, []byte("coffee\n"), 0o600))
+
+	r, err := filerunner.New(testConfig(inputPath, "stdout"))
+	require.NoError(t, err)
+	require.NoError(t, r.Close(t.Context()))
 }
 
 func testConfig(inputPath, resultsPath string) *runner.Config {

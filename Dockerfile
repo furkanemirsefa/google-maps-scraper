@@ -28,6 +28,10 @@ RUN CGO_ENABLED=0 go build -ldflags="-w -s" -o /usr/bin/google-maps-scraper
 FROM debian:trixie-slim
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 ENV PLAYWRIGHT_DRIVER_PATH=/opt/ms-playwright-go
+# The native binary listens on 127.0.0.1 by default. Inside the container the
+# web UI must bind all interfaces so a published port can reach it; restrict
+# exposure on the host instead, e.g. `docker run -p 127.0.0.1:8080:8080 ...`.
+ENV GMAPS_WEB_ADDR=:8080
 
 # Install only the necessary dependencies in a single layer
 RUN apt-get update && apt-get install -y --no-install-recommends \

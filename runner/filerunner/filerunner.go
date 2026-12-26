@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"iter"
 	"os"
 	"slices"
@@ -60,23 +61,35 @@ func NewWithResultWriter(cfg *runner.Config, writer scrapemate.ResultWriter) (ru
 	return newRunner(cfg, writer)
 }
 
+func validateOutputOptions(cfg *runner.Config) error {
+	if cfg.SkipExisting && !cfg.SQLite {
+		return errors.New("-skip-existing requires -sqlite")
+	}
+
+	if cfg.SQLite {
+		if cfg.ResultsFile == "" || cfg.ResultsFile == stdoutPath || cfg.ResultsFile == ":memory:" {
+			return errors.New("-sqlite requires -results to be a file path")
+		}
+
+		if cfg.JSON || cfg.CustomWriter != "" || cfg.LeadsDBAPIKey != "" {
+			return errors.New("-sqlite cannot be combined with -json, -writer or -leadsdb-api-key")
+		}
+	}
+
+	if cfg.Overwrite && (cfg.Resume || cfg.SQLite) {
+		return errors.New("-overwrite applies to new CSV/JSON results and cannot be combined with -resume or -sqlite")
+	}
+
+	return nil
+}
+
 func newRunner(cfg *runner.Config, writer scrapemate.ResultWriter) (_ runner.Runner, err error) {
 	if cfg.RunMode != runner.RunModeFile {
 		return nil, fmt.Errorf("%w: %d", runner.ErrInvalidRunMode, cfg.RunMode)
 	}
 
-	if cfg.SkipExisting && !cfg.SQLite {
-		return nil, errors.New("-skip-existing requires -sqlite")
-	}
-
-	if cfg.SQLite {
-		if cfg.ResultsFile == "" || cfg.ResultsFile == stdoutPath || cfg.ResultsFile == ":memory:" {
-			return nil, errors.New("-sqlite requires -results to be a file path")
-		}
-
-		if cfg.JSON || cfg.CustomWriter != "" || cfg.LeadsDBAPIKey != "" {
-			return nil, errors.New("-sqlite cannot be combined with -json, -writer or -leadsdb-api-key")
-		}
+	if err := validateOutputOptions(cfg); err != nil {
+		return nil, err
 	}
 
 	if cfg.GridStrict {
@@ -468,12 +481,6 @@ func (r *fileRunner) setWriters() error {
 	case r.cfg.LeadsDBAPIKey != "":
 		r.writers = append(r.writers, leadsdb.New(r.cfg.LeadsDBAPIKey))
 	default:
-		if !r.cfg.Resume {
-			if err := removeResumeState(r.cfg.ResultsFile); err != nil {
-				return err
-			}
-		}
-
 		var resultsWriter io.Writer
 
 		switch r.cfg.ResultsFile {
@@ -488,6 +495,14 @@ func (r *fileRunner) setWriters() error {
 			r.outfile = f
 
 			resultsWriter = r.outfile
+		}
+
+		// Invalidate stale resume state only after the results file was
+		// opened, so a refused write never discards resume progress.
+		if !r.cfg.Resume && r.outfile != nil {
+			if err := removeResumeState(r.cfg.ResultsFile); err != nil {
+				return err
+			}
 		}
 
 		switch {
@@ -584,7 +599,16 @@ func (r *fileRunner) openResultsFile() (*os.File, error) {
 		return os.OpenFile(r.cfg.ResultsFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	}
 
-	return os.Create(r.cfg.ResultsFile)
+	if r.cfg.Overwrite {
+		return os.OpenFile(r.cfg.ResultsFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	}
+
+	f, err := os.OpenFile(r.cfg.ResultsFile, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil, fmt.Errorf("results file %q already exists: use -overwrite to replace it or -resume to continue: %w", r.cfg.ResultsFile, err)
+	}
+
+	return f, err
 }
 
 func (r *fileRunner) initResume() error {

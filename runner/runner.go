@@ -91,6 +91,7 @@ type Config struct {
 	BrowserPoolSize          int
 	MaxPagesPerBrowser       int
 	Resume                   bool
+	Overwrite                bool
 
 	// Grid scraping — divide a bounding box into cells to bypass the ~120
 	// results-per-search limit imposed by Google Maps.
@@ -146,7 +147,8 @@ func ParseConfig() *Config {
 	flag.IntVar(&cfg.AwsLambdaChunkSize, "aws-lambda-chunk-size", 100, "AWS Lambda chunk size")
 	flag.BoolVar(&cfg.FastMode, "fast-mode", false, "fast mode (reduced data collection)")
 	flag.Float64Var(&cfg.Radius, "radius", 10000, "fast mode radius in meters for -geo. Grid searches use -grid-cell")
-	flag.StringVar(&cfg.Addr, "addr", ":8080", "address to listen on for web server")
+	flag.StringVar(&cfg.Addr, "addr", defaultWebAddr(), "address to listen on for web server (overrides "+webAddrEnv+") [default: "+defaultLocalWebAddr+"]")
+	flag.BoolVar(&cfg.Overwrite, "overwrite", false, "replace an existing CSV/JSON -results file instead of refusing to write")
 	flag.BoolVar(&cfg.DisablePageReuse, "disable-page-reuse", false, "disable page reuse in playwright")
 	flag.BoolVar(&cfg.ExtraReviews, "extra-reviews", false, "collect anonymously available extra reviews and report collection status")
 	flag.StringVar(&cfg.LeadsDBAPIKey, "leadsdb-api-key", "", "LeadsDB API key for exporting results to LeadsDB")
@@ -256,6 +258,22 @@ func ParseConfig() *Config {
 	}
 
 	return &cfg
+}
+
+const (
+	// defaultLocalWebAddr keeps the native web UI private to the local host.
+	defaultLocalWebAddr = "127.0.0.1:8080"
+	// webAddrEnv lets deployments such as the Docker image choose another
+	// default listen address explicitly.
+	webAddrEnv = "GMAPS_WEB_ADDR"
+)
+
+func defaultWebAddr() string {
+	if addr := os.Getenv(webAddrEnv); addr != "" {
+		return addr
+	}
+
+	return defaultLocalWebAddr
 }
 
 var (
