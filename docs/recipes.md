@@ -103,12 +103,12 @@ mkdir -p gmapsdata
 docker run \
   -v gmaps-playwright-cache:/opt \
   -v "$PWD/gmapsdata:/gmapsdata" \
-  -p 8080:8080 \
+  -p 127.0.0.1:8080:8080 \
   gosom/google-maps-scraper \
   -data-folder /gmapsdata
 ```
 
-Open API docs at `http://localhost:8080/api/docs`.
+Open API docs at `http://localhost:8080/api/docs`. The API has no authentication, so publish it on the host loopback interface (`127.0.0.1:8080:8080`) unless you deliberately put an authenticating proxy in front of it.
 
 Client examples are available in `examples/examples-api/`.
 

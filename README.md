@@ -1,5 +1,7 @@
 # Google Maps Scraper
 
+> **Fork with safer local defaults.** Build this branch from source with Go 1.27.5 using `go build -o google-maps-scraper .`. This build keeps telemetry off by default, listens on localhost for the native Web UI and protects existing CLI exports. Use `docker build -t maps-local .` for a local image and substitute `maps-local` for the upstream image in examples. Upstream downloads, installer scripts, published images and remote skill installs may use different defaults.
+
 <p align="center">
   <a href="https://github.com/gosom/google-maps-scraper/stargazers"><img src="https://img.shields.io/github/stars/gosom/google-maps-scraper?style=social" alt="GitHub Stars"></a>
   <a href="https://github.com/gosom/google-maps-scraper/network/members"><img src="https://img.shields.io/github/forks/gosom/google-maps-scraper?style=social" alt="GitHub Forks"></a>
@@ -105,12 +107,16 @@ mkdir -p gmapsdata
 docker run --rm \
   -v gmaps-playwright-cache:/opt \
   -v "$PWD/gmapsdata:/gmapsdata" \
-  -p 8080:8080 \
+  -p 127.0.0.1:8080:8080 \
   gosom/google-maps-scraper \
   -data-folder /gmapsdata
 ```
 
 Open **http://localhost:8080**, create a job, and download its results. Your jobs are saved in `gmapsdata`.
+
+The Web UI has no login. Publish the Docker port on loopback as shown above. The fork’s Docker image sets `GMAPS_WEB_ADDR=:8080` inside the container so the published port works. The native binary listens on `127.0.0.1:8080` by default. Use `-addr` to change it.
+
+The fork creates new CLI CSV and JSON files with owner-only permissions (`0600` on Unix). Use a fresh filename or pass `-overwrite` to replace an existing export. See the resume instructions for supported modes.
 
 ## Use with an MCP Client
 
@@ -477,7 +483,8 @@ Full OpenAPI 3.0.3 documentation available at http://localhost:8080/api/docs
 Need a multi-user platform with API keys, admin UI, job queue, workers, and cloud provisioning? Use the optional self-hosted SaaS edition:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gosom/google-maps-scraper/main/PROVISION | sh
+# From the root of this fork, after reviewing the script
+sh ./PROVISION
 ```
 
 See [SaaS documentation](docs/saas.md) for deployment and operations details.
@@ -508,7 +515,7 @@ Find up to 10 cafés in Athens, Greece. Check their websites for public email ad
 
 With MCP connected, the agent runs the search directly. For a native CLI or Docker run, the skill walks through these steps.
 
-1. Check setup and the latest skill; check the image when using Docker.
+1. Check setup and the Docker image if applicable. Skill updates are manual. To update, run `bash scripts/ensure-latest.sh --update` from the installed skill directory.
 2. Infer sensible search defaults and ask only for missing essentials.
 3. Let you use your own proxy, continue without one, or review one randomly selected proxy sponsor.
 4. Collect proxy credentials through a masked local terminal prompt instead of chat.
@@ -620,6 +627,7 @@ Core Options:
   -skip-existing     Skip places already saved in the SQLite database
   -sqlite            Save places to a SQLite database specified by -results
   -resume            Resume CLI searches (fast mode requires SQLite)
+  -overwrite         Replace an existing CSV/JSON -results file (default: refuse)
   -depth int         Max scrolls or fast-mode batches (default: 10)
   -c int             Concurrency level (default: half of CPU cores)
 
@@ -638,7 +646,7 @@ Location Settings:
 
 Web Server:
   -web               Run web server mode
-  -addr string       Server address (default: ":8080")
+  -addr string       Server address (default: $GMAPS_WEB_ADDR or "127.0.0.1:8080")
   -data-folder       Data folder for web runner (default: "webdata")
 
 Database:
@@ -670,7 +678,7 @@ Run `./google-maps-scraper -h` for the complete list.
 <details>
 <summary><strong>SQLite output</strong></summary>
 
-Use `-sqlite` with a local database file in standard or fast mode. Keep the flag on every run. Without it, the default CSV writer overwrites the output file.
+Use `-sqlite` with a local database file in standard or fast mode. Keep the flag on every run. Without it, the default CSV writer refuses to write to the existing file unless you add `-overwrite`, which replaces it.
 
 ```bash
 ./google-maps-scraper -input queries.txt -sqlite -results businesses.db
@@ -740,6 +748,8 @@ SQLite records completed queries and individual grid cells in `completed_searche
 Changing the mode, query, input ID, search center, zoom, fast-mode radius, depth, language, strict grid bounds, or extraction options creates a separate checkpoint. Omit `-resume` to run all searches again.
 
 `-resume` requires `-results` to be a file path and does not support `stdout` or `-writer`. Resume runs should use the same input and scrape options as the original run.
+
+Without `-resume`, the CLI refuses an existing CSV/JSON results file and leaves its `<results>.resume.json` untouched. Only `-overwrite`, which cannot be combined with `-resume` or `-sqlite`, replaces the file and discards that resume state.
 
 </details>
 <a id="using-proxies"></a>

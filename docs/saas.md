@@ -26,7 +26,8 @@ The provisioning wizard supports VPS, DigitalOcean, and Hetzner deployments. If 
 | Hetzner | [Create account / deploy](https://hetzner.cloud/?ref=ihtQPa0cT18n) |
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gosom/google-maps-scraper/main/PROVISION | sh
+# From the root of this fork, after reviewing the script
+sh ./PROVISION
 ```
 
 Walkthroughs:
@@ -41,12 +42,33 @@ The interactive wizard will guide you through:
 
 State is saved to `~/.gmapssaas/` so you can resume if interrupted.
 
+### Privileged mounts (opt-in)
+
+By default, the wizard container gets only `~/.gmapssaas`. It does not get the host Docker socket or your `~/.ssh` directory. Enable either one explicitly when your deployment needs it:
+
+| Variable | Mounts | Needed for | Risk |
+|---|---|---|---|
+| `GMAPSSAAS_MOUNT_DOCKER_SOCKET=1` | `/var/run/docker.sock` | Building and pushing your own image (wizard or `update` with registry credentials) | Root-equivalent control of the host Docker daemon |
+| `GMAPSSAAS_MOUNT_SSH=1` | `~/.ssh` (read-only) | VPS deployments and updates that use a private key stored in `~/.ssh` | The container can read all your SSH private keys |
+
+```bash
+# VPS deploy with a key from ~/.ssh
+GMAPSSAAS_MOUNT_SSH=1 sh ./PROVISION
+
+# Build and push your own image during an update
+GMAPSSAAS_MOUNT_DOCKER_SOCKET=1 sh ./PROVISION update
+```
+
+The `make provision` target accepts the same variables, e.g. `make provision GMAPSSAAS_MOUNT_SSH=1`.
+
+Without the Docker socket, answer **no** to "build and push a new image" and use an existing image such as `ghcr.io/gosom/google-maps-scraper-saas:latest`. The `PROVISION` script already selects this image. DigitalOcean and Hetzner deployments use generated keys, so they need neither mount.
+
 ## Update
 
 After the initial deployment, push updates with:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gosom/google-maps-scraper/main/PROVISION | sh -s update
+sh ./PROVISION update
 ```
 
 When upgrading across the admin two-factor session migration, drain admin traffic from old server instances before running the update. Resume admin traffic on upgraded instances. Admins who signed in within the preceding five minutes must sign in again. Older completed sessions retain their original expiry.

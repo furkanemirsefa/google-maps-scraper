@@ -67,11 +67,23 @@ saas-docker-push: docker-saas ## builds and pushes the SaaS docker image
 	docker tag gmapssaas:$(VERSION) $(SAAS_IMAGE)
 	docker push $(SAAS_IMAGE)
 
-provision: ## run the provisioning wizard via Docker (state persisted to ~/.gmapssaas)
+# Privileged mounts for `make provision` are opt-in (same variables as PROVISION):
+#   GMAPSSAAS_MOUNT_DOCKER_SOCKET=1  mount the Docker socket (root-equivalent host
+#                                    access); only needed to build/push an image.
+#   GMAPSSAAS_MOUNT_SSH=1            mount ~/.ssh read-only for VPS private keys.
+GMAPSSAAS_MOUNT_DOCKER_SOCKET ?= 0
+GMAPSSAAS_MOUNT_SSH ?= 0
+PROVISION_MOUNTS := \
+	$(if $(filter 1,$(GMAPSSAAS_MOUNT_DOCKER_SOCKET)),-v /var/run/docker.sock:/var/run/docker.sock) \
+	$(if $(filter 1,$(GMAPSSAAS_MOUNT_SSH)),-v "$(HOME)/.ssh:/root/.ssh:ro")
+
+.PHONY: provision
+provision: ## run the provisioning wizard via Docker; opt in with GMAPSSAAS_MOUNT_DOCKER_SOCKET=1 / GMAPSSAAS_MOUNT_SSH=1
+	@if [ "$(GMAPSSAAS_MOUNT_DOCKER_SOCKET)" = "1" ]; then echo "Warning: mounting the Docker socket gives the container root-equivalent control of the host Docker daemon"; else echo "Docker socket not mounted: decline 'build and push' and use an existing image, or rerun with GMAPSSAAS_MOUNT_DOCKER_SOCKET=1"; fi
+	@if [ "$(GMAPSSAAS_MOUNT_SSH)" = "1" ]; then echo "Warning: mounting $(HOME)/.ssh read-only exposes your SSH private keys to the container"; else echo "SSH directory not mounted: rerun with GMAPSSAAS_MOUNT_SSH=1 for VPS deploys using a key in ~/.ssh"; fi
 	docker run --rm -it \
 	  -v "$(HOME)/.gmapssaas:/root/.gmapssaas" \
-	  -v /var/run/docker.sock:/var/run/docker.sock \
-	  -v "$(HOME)/.ssh:/root/.ssh:ro" \
+	  $(PROVISION_MOUNTS) \
 	  gmapssaas:$(VERSION) provision
 
 saas-dev: ## start SaaS development environment (postgres + migrations + admin user + hot reload)
