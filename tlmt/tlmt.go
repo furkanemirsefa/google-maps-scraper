@@ -23,9 +23,9 @@ var (
 	identifier machineIdentifier
 )
 
-// Disabled reports whether the user has opted out of telemetry.
+// Disabled keeps telemetry off unless explicitly enabled. The opt-out takes precedence.
 func Disabled() bool {
-	return os.Getenv("DISABLE_TELEMETRY") == "1"
+	return os.Getenv("DISABLE_TELEMETRY") == "1" || os.Getenv("ENABLE_TELEMETRY") != "1"
 }
 
 type Event struct {

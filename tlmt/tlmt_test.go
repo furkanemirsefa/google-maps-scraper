@@ -28,6 +28,14 @@ func TestNewEvent(t *testing.T) {
 		}, nil
 	})
 
+	t.Setenv("ENABLE_TELEMETRY", "")
+	t.Setenv("DISABLE_TELEMETRY", "")
+
+	if ev := tlmt.NewEvent("default", nil); requests != 0 || ev.AnonymousID != "" {
+		t.Fatal("telemetry must be off by default")
+	}
+
+	t.Setenv("ENABLE_TELEMETRY", "1")
 	t.Setenv("DISABLE_TELEMETRY", "1")
 
 	props := map[string]any{"job_count": 3}

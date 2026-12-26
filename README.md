@@ -991,9 +991,9 @@ For larger jobs, increase `-c` gradually and monitor CPU, memory, and failures. 
 <details>
 <summary><strong>Telemetry and opt-out</strong></summary>
 
-Usage telemetry is enabled by default. The scraper looks up your public IP address and hashes it with Go runtime details to create an identifier. Events include OS and platform information, job counts, duration and any error text.
+This fork disables usage telemetry by default. To opt in, set `ENABLE_TELEMETRY=1`. When enabled, telemetry works as follows. The scraper looks up your public IP address and hashes it with Go runtime details to create an identifier. Events include OS and platform information, job counts, duration and any error text.
 
-To opt out, set this variable before starting the scraper.
+To force telemetry off even when opt-in is set, use the following setting before starting the scraper.
 
 ```bash
 export DISABLE_TELEMETRY=1
